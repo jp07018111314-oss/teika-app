@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>呈禾物件管理</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a2332">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:"PingFang SC","Hiragino Kaku Gothic ProN",Meiryo,sans-serif;background:#f4f2ee;color:#222;padding-bottom:90px}
+header{background:#1a2332;color:#fff;padding:calc(16px + env(safe-area-inset-top)) 20px 16px;position:sticky;top:0;z-index:10}
+header h1{font-size:20px;letter-spacing:.08em}
+.stats{display:flex;gap:12px;padding:16px}
+.stat{flex:1;background:#fff;border-radius:12px;padding:14px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.stat b{display:block;font-size:20px;color:#1a2332}
+.stat span{font-size:12px;color:#888}
+.search{padding:0 16px 12px}
+.search input{width:100%;padding:12px 16px;border:1px solid #ddd;border-radius:24px;font-size:15px;background:#fff}
+.list{padding:0 16px;display:flex;flex-direction:column;gap:12px}
+.card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.card .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h3{font-size:17px}
+.badge{font-size:12px;padding:2px 10px;border-radius:12px;color:#fff;white-space:nowrap}
+.b-occ{background:#3a9d6e}.b-vac{background:#c0392b}.b-sale{background:#b08d4f}
+.card p{font-size:14px;color:#555;margin-top:6px}
+.card .rent{font-size:16px;color:#1a2332;font-weight:700}
+.card .actions{margin-top:12px;display:flex;gap:8px}
+.card .actions button{flex:1;padding:9px;border:1px solid #ddd;background:#faf9f7;border-radius:8px;font-size:14px;cursor:pointer}
+.empty{text-align:center;color:#999;padding:48px 20px}
+.fab{position:fixed;right:20px;bottom:calc(24px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;background:#b08d4f;color:#fff;font-size:30px;border:none;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;z-index:20}
+.toolbar{padding:16px;display:flex;gap:10px}
+.toolbar button{flex:1;padding:12px;border:1px solid #ddd;background:#fff;border-radius:10px;font-size:14px;cursor:pointer}
+dialog{border:none;border-radius:16px;padding:0;width:min(92vw,440px);margin:auto}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+form{padding:22px;display:flex;flex-direction:column;gap:12px}
+form h2{font-size:18px}
+label{font-size:13px;color:#666;display:flex;flex-direction:column;gap:4px}
+input,select,textarea{padding:11px 12px;border:1px solid #ddd;border-radius:8px;font-size:15px;font-family:inherit;background:#fff}
+form .row{display:flex;gap:10px}
+form .row label{flex:1}
+form .btns{display:flex;gap:10px;margin-top:6px}
+form .btns button{flex:1;padding:13px;border:none;border-radius:10px;font-size:15px;cursor:pointer}
+.btn-save{background:#1a2332;color:#fff}
+.btn-cancel{background:#eee}
+</style>
+</head>
+<body>
+<header><h1>呈禾物件管理</h1></header>
+<div class="stats">
+  <div class="stat"><b id="st-count">0</b><span>物件总数</span></div>
+  <div class="stat"><b id="st-occ">0</b><span>出租中</span></div>
+  <div class="stat"><b id="st-rent">¥0</b><span>月租金合计</span></div>
+</div>
+<div class="search"><input id="q" type="search" placeholder="搜索物件名 / 地址 / 租户"></div>
+<div class="list" id="list"></div>
+<div class="toolbar">
+  <button id="btn-export">导出备份</button>
+  <button id="btn-import">导入备份</button>
+  <input type="file" id="file" accept=".json" hidden>
+</div>
+<button class="fab" id="btn-add" aria-label="添加物件">＋</button>
+
+<dialog id="dlg">
+<form method="dialog" id="form">
+  <h2 id="dlg-title">添加物件</h2>
+  <input type="hidden" id="f-id">
+  <label>物件名<input id="f-name" required placeholder="例：ニューかめや"></label>
+  <label>地址<input id="f-addr" placeholder="例：大阪市西成区萩之茶屋2-6-7"></label>
+  <div class="row">
+    <label>状态<select id="f-status"><option value="occ">出租中</option><option value="vac">空置</option><option value="sale">出售中</option></select></label>
+    <label>月租金（日元）<input id="f-rent" type="number" min="0" step="1000" placeholder="0"></label>
+  </div>
+  <div class="row">
+    <label>租户<input id="f-tenant" placeholder="租户名"></label>
+    <label>合同到期<input id="f-expire" type="date"></label>
+  </div>
+  <label>备注<textarea id="f-note" rows="3" placeholder="管理公司、欠租、维修等"></textarea></label>
+  <div class="btns">
+    <button type="button" class="btn-cancel" id="btn-cancel">取消</button>
+    <button type="submit" class="btn-save">保存</button>
+  </div>
+</form>
+</dialog>
+
+<script>
+const KEY="teika-properties-v1";
+const STATUS={occ:["出租中","b-occ"],vac:["空置","b-vac"],sale:["出售中","b-sale"]};
+let items=load();
+function load(){
+  try{const d=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(d))return d;}catch(e){}
+  return [{id:Date.now(),name:"ニューかめや",addr:"大阪市西成区萩之茶屋2-6-7",status:"sale",rent:0,tenant:"",expire:"",note:"163室・出售中（示例，可编辑删除）"}];
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(items));}
+const yen=n=>"¥"+Number(n||0).toLocaleString("ja-JP");
+function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function render(){
+  const q=document.getElementById("q").value.trim().toLowerCase();
+  const shown=items.filter(i=>!q||[i.name,i.addr,i.tenant].join(" ").toLowerCase().includes(q));
+  document.getElementById("st-count").textContent=items.length;
+  document.getElementById("st-occ").textContent=items.filter(i=>i.status==="occ").length;
+  document.getElementById("st-rent").textContent=yen(items.filter(i=>i.status==="occ").reduce((s,i)=>s+Number(i.rent||0),0));
+  const list=document.getElementById("list");
+  if(!shown.length){list.innerHTML='<div class="empty">还没有物件，点右下角 ＋ 添加</div>';return;}
+  list.innerHTML=shown.map(i=>{
+    const [label,cls]=STATUS[i.status]||STATUS.vac;
+    return `<div class="card">
+      <div class="top"><h3>${esc(i.name)}</h3><span class="badge ${cls}">${label}</span></div>
+      ${i.addr?`<p>📍 ${esc(i.addr)}</p>`:""}
+      ${i.rent?`<p class="rent">${yen(i.rent)} / 月</p>`:""}
+      ${i.tenant?`<p>租户：${esc(i.tenant)}</p>`:""}
+      ${i.expire?`<p>合同到期：${esc(i.expire)}</p>`:""}
+      ${i.note?`<p>${esc(i.note)}</p>`:""}
+      <div class="actions">
+        <button onclick="editItem(${i.id})">编辑</button>
+        <button onclick="delItem(${i.id})">删除</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+const dlg=document.getElementById("dlg");
+function openForm(item){
+  document.getElementById("dlg-title").textContent=item?"编辑物件":"添加物件";
+  document.getElementById("f-id").value=item?item.id:"";
+  document.getElementById("f-name").value=item?item.name:"";
+  document.getElementById("f-addr").value=item?item.addr:"";
+  document.getElementById("f-status").value=item?item.status:"occ";
+  document.getElementById("f-rent").value=item?item.rent:"";
+  document.getElementById("f-tenant").value=item?item.tenant:"";
+  document.getElementById("f-expire").value=item?item.expire:"";
+  document.getElementById("f-note").value=item?item.note:"";
+  dlg.showModal();
+}
+window.editItem=id=>openForm(items.find(i=>i.id===id));
+window.delItem=id=>{
+  const it=items.find(i=>i.id===id);
+  if(confirm("删除「"+(it?it.name:"")+"」？")){items=items.filter(i=>i.id!==id);save();render();}
+};
+document.getElementById("btn-add").onclick=()=>openForm(null);
+document.getElementById("btn-cancel").onclick=()=>dlg.close();
+document.getElementById("form").onsubmit=e=>{
+  e.preventDefault();
+  const id=document.getElementById("f-id").value;
+  const data={
+    name:document.getElementById("f-name").value.trim(),
+    addr:document.getElementById("f-addr").value.trim(),
+    status:document.getElementById("f-status").value,
+    rent:Number(document.getElementById("f-rent").value||0),
+    tenant:document.getElementById("f-tenant").value.trim(),
+    expire:document.getElementById("f-expire").value,
+    note:document.getElementById("f-note").value.trim()
+  };
+  if(id){Object.assign(items.find(i=>i.id==id),data);}
+  else{items.unshift({id:Date.now(),...data});}
+  save();render();dlg.close();
+};
+document.getElementById("q").oninput=render;
+document.getElementById("btn-export").onclick=()=>{
+  const blob=new Blob([JSON.stringify(items,null,2)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="teika-properties-backup.json";
+  a.click();
+};
+document.getElementById("btn-import").onclick=()=>document.getElementById("file").click();
+document.getElementById("file").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  f.text().then(t=>{
+    const d=JSON.parse(t);
+    if(Array.isArray(d)&&confirm("导入 "+d.length+" 个物件，覆盖现有数据？")){
+      items=d;save();render();
+    }
+  }).catch(()=>alert("文件格式不对"));
+};
+render();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
